@@ -1,0 +1,167 @@
+--- 
+- name: Check if Helm is installed
+  ansible.builtin.command: helm version --short
+  register: helm_check
+  changed_when: false
+  failed_when: false
+  become: yes
+  become_user: root
+
+- name: Install Helm 3.x
+  ansible.builtin.shell: |
+    curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | DESIRED_VERSION=v3.20.1 bash
+  args:
+    executable: /bin/bash
+  become: yes
+  become_user: root
+  when: helm_check.rc != 0 or 'v3.20.1' not in helm_check.stdout
+
+- name: Install Helm diff plugin
+  ansible.builtin.command: helm plugin install https://github.com/databus23/helm-diff
+  become: yes
+  become_user: root
+  register: helm_diff_install
+  changed_when: "'Installed' in helm_diff_install.stdout"
+  failed_when: false
+
+- name: Add ArgoCD Helm repo
+  kubernetes.core.helm_repository:
+    name: argocd
+    repo_url: https://argoproj.github.io/argo-helm
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Add Prometheus Helm repo
+  kubernetes.core.helm_repository:
+    name: prometheus-community
+    repo_url: https://prometheus-community.github.io/helm-charts
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Add Grafana Helm repo
+  kubernetes.core.helm_repository:
+    name: grafana
+    repo_url: https://grafana.github.io/helm-charts
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Deploy ArgoCD using Helm
+  kubernetes.core.helm:
+    chart_ref: argocd/argo-cd
+    release_name: argocd
+    namespace: argocd
+    create_namespace: yes
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Remove standalone Grafana (replaced by kube-prometheus-stack Grafana)
+  kubernetes.core.helm:
+    release_name: grafana
+    namespace: monitoring
+    state: absent
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Deploy Prometheus using Helm
+  kubernetes.core.helm:
+    chart_ref: prometheus-community/kube-prometheus-stack
+    release_name: prometheus
+    namespace: monitoring
+    create_namespace: yes
+    values:
+      grafana:
+        adminPassword: "{{ grafana_admin_password }}"
+        additionalDataSources:
+          - name: Loki
+            type: loki
+            url: http://loki.monitoring.svc.cluster.local:3100
+            access: proxy
+            isDefault: false
+          - name: Tempo
+            type: tempo
+            url: http://tempo.monitoring.svc.cluster.local:3100
+            access: proxy
+            isDefault: false
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Deploy Loki using Helm
+  kubernetes.core.helm:
+    chart_ref: grafana/loki
+    release_name: loki
+    namespace: monitoring
+    create_namespace: yes
+    values:
+      deploymentMode: SingleBinary
+      loki:
+        auth_enabled: false
+        commonConfig:
+          replication_factor: 1
+        storage:
+          type: filesystem
+        schemaConfig:
+          configs:
+            - from: "2024-01-01"
+              store: tsdb
+              object_store: filesystem
+              schema: v13
+              index:
+                prefix: index_
+                period: 24h
+      singleBinary:
+        replicas: 1
+      # Desabilita componentes do modo distribuído
+      read:
+        replicas: 0
+      write:
+        replicas: 0
+      backend:
+        replicas: 0
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Deploy Promtail using Helm
+  kubernetes.core.helm:
+    chart_ref: grafana/promtail
+    release_name: promtail
+    namespace: monitoring
+    create_namespace: yes
+    values:
+      config:
+        clients:
+          - url: http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Deploy Tempo using Helm
+  kubernetes.core.helm:
+    chart_ref: grafana/tempo
+    release_name: tempo
+    namespace: monitoring
+    create_namespace: yes
+    values:
+      tempo:
+        reportingEnabled: false
+        storage:
+          trace:
+            backend: local
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml

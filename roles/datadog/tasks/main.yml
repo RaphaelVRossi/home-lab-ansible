@@ -1,0 +1,69 @@
+---
+- name: Add Datadog Helm repo
+  kubernetes.core.helm_repository:
+    name: datadog
+    repo_url: https://helm.datadoghq.com
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Update Helm repos
+  ansible.builtin.command: helm repo update
+  become: yes
+  become_user: root
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Create Datadog namespace
+  ansible.builtin.command: kubectl create namespace datadog
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  register: ns_result
+  changed_when: ns_result.rc == 0
+  failed_when: ns_result.rc != 0 and 'already exists' not in ns_result.stderr
+
+- name: Deploy Datadog Operator using Helm
+  kubernetes.core.helm:
+    chart_ref: datadog/datadog-operator
+    release_name: datadog-operator
+    namespace: datadog
+    create_namespace: yes
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Create or update Datadog secret
+  ansible.builtin.shell: |
+    kubectl create secret generic datadog-secret \
+      --from-literal=api-key={{ datadog_api_key }} \
+      --from-literal=app-key={{ datadog_app_key }} \
+      -n datadog \
+      --dry-run=client -o yaml | kubectl apply -f -
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  register: secret_result
+  changed_when: "'configured' in secret_result.stdout or 'created' in secret_result.stdout"
+
+- name: Copy DatadogAgent manifest
+  ansible.builtin.template:
+    src: datadog-agent.yaml.j2
+    dest: /tmp/datadog-agent.yaml
+    mode: '0600'
+  become: yes
+  become_user: root
+
+- name: Apply DatadogAgent manifest
+  ansible.builtin.command: kubectl apply -f /tmp/datadog-agent.yaml
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  register: agent_result
+  changed_when: "'configured' in agent_result.stdout or 'created' in agent_result.stdout"

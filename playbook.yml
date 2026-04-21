@@ -1,0 +1,32 @@
+- name: homelab-setup
+  hosts: raspberry_pi
+  gather_facts: true
+  become: yes
+  vars:
+    grafana_admin_password: "{{ lookup('env', 'GRAFANA_ADMIN_PASSWORD') }}"
+    gitea_admin_username: "{{ lookup('env', 'GITEA_ADMIN_USERNAME') }}"
+    gitea_admin_password: "{{ lookup('env', 'GITEA_ADMIN_PASSWORD') }}"
+    gitea_admin_email: "{{ lookup('env', 'GITEA_ADMIN_EMAIL') }}"
+    gitea_hostname: "{{ lookup('env', 'GITEA_HOSTNAME') | default('gitea.local', true) }}"
+    datadog_api_key: "{{ lookup('env', 'DATADOG_API_KEY') }}"
+    datadog_app_key: "{{ lookup('env', 'DATADOG_APP_KEY') }}"
+  pre_tasks:
+    - name: Validate required environment variables
+      ansible.builtin.assert:
+        that:
+          - grafana_admin_password | length > 0
+          - gitea_admin_username | length > 0
+          - gitea_admin_password | length > 0
+          - gitea_admin_email | length > 0
+          - datadog_api_key | length > 0
+          - datadog_app_key | length > 0
+        fail_msg: >-
+          Missing required environment variables.
+          Please export: GRAFANA_ADMIN_PASSWORD, GITEA_ADMIN_USERNAME,
+          GITEA_ADMIN_PASSWORD, GITEA_ADMIN_EMAIL, DATADOG_API_KEY, DATADOG_APP_KEY
+  roles:
+    - base
+    - runtime
+    - k8s_services
+    - gitea
+    - datadog

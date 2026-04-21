@@ -1,0 +1,8 @@
+---
+- name: Reiniciar o Raspberry Pi
+  ansible.builtin.reboot:
+    reboot_timeout: 120       # tempo máximo esperando voltar (segundos)
+    connect_timeout: 10       # timeout de cada tentativa de conexão
+    pre_reboot_delay: 5       # aguarda X segundos antes de reiniciar
+    post_reboot_delay: 15     # aguarda X segundos após voltar antes de continuar
+  become: yes

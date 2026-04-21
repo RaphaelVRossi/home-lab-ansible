@@ -1,0 +1,54 @@
+---
+- name: Add Gitea Helm repo
+  kubernetes.core.helm_repository:
+    name: gitea-charts
+    repo_url: https://dl.gitea.com/charts/
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Deploy Gitea using Helm
+  kubernetes.core.helm:
+    chart_ref: gitea-charts/gitea
+    release_name: gitea
+    namespace: gitea
+    create_namespace: yes
+    values:
+      strategy:
+        type: Recreate
+      gitea:
+        admin:
+          username: "{{ gitea_admin_username }}"
+          password: "{{ gitea_admin_password }}"
+          email: "{{ gitea_admin_email }}"
+        config:
+          database:
+            DB_TYPE: sqlite3
+          cache:
+            ADAPTER: memory
+          session:
+            PROVIDER: memory
+          queue:
+            TYPE: level
+      persistence:
+        enabled: true
+        size: 10Gi
+      ingress:
+        enabled: true
+        className: traefik
+        hosts:
+          - host: "{{ gitea_hostname }}"
+            paths:
+              - path: /
+                pathType: Prefix
+      postgresql-ha:
+        enabled: false
+      postgresql:
+        enabled: false
+      valkey-cluster:
+        enabled: false
+  become: yes
+  become_user: root
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml

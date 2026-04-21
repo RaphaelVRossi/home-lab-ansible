@@ -1,0 +1,18 @@
+---
+- name: Copiar chave SSH pública para rrossi no Pi
+  ansible.builtin.authorized_key:
+   user: rrossi
+   state: present
+   key: "{{ lookup('file', '~/.ssh/id_ansible.pub') }}"
+  become: yes
+  vars:
+   ansible_ssh_pass: "{{ lookup('env', 'SSH_PASSWORD') }}"
+  register: ssh_key_check
+
+- name: Install apt packages
+  become: true
+  become_user: root
+  ansible.builtin.apt:
+    name: "{{ apt_packages }}"
+    update_cache: true
+    cache_valid_time: 3600
